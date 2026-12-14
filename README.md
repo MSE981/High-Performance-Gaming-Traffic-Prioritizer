@@ -15,11 +15,11 @@ The global download and upload caps are set in the GUI, in Mb (megabits per seco
 
 ## What is in it
 
-- Userspace forwarding over a raw AF_PACKET RX ring and a bounded frame queue.
-- Two-tier QoS with a configurable packet-size threshold.
+- Userspace forwarding over a raw AF_PACKET RX ring and a bounded frame queue. The queue is a fixed ring of 8192 slots allocated once at startup, so the packet path never allocates. It is guarded by a spinlock, not lock-free, and costs about 16.5 MiB per direction, 33 MiB for both.
+- Two-tier QoS with a configurable packet-size threshold. A lazily refilled token bucket caps the Normal lane. The bucket depth allows a 100 ms burst, and tokens are refunded when a send fails, so a congested link does not silently report a lower rate than the one configured.
 - User-space NAT with SNAT, DNAT, ICMP mapping and session expiry.
 - A DHCP server with a GUI-editable address pool and lease time.
-- A Qt6 dashboard on the DSI display. It updates at 60 Hz and shows the High/Normal Mb rates, the QoS controls, and a read-only device list.
+- A Qt6 dashboard on the DSI display, rendered through eglfs with no compositor in the way. A 60 Hz timer drives animation and a separate 25 Hz timer refreshes the data, so the plots stay smooth without the UI competing with the data plane. It shows the High/Normal Mb rates, the QoS controls, and a read-only device list.
 - CPU frequency locked to the performance governor.
 
 ## Hardware and software
@@ -90,6 +90,13 @@ The code splits into a few layers:
 - Not a multi-WAN router and it does not bridge several LAN ports. One WAN, one LAN.
 - Not headless. The GUI is the only start path.
 - It is a userspace router. The kernel forwards only where the start script sets the rules.
+
+## Known limitations
+
+- There is no unit-test framework. Correctness rests on the startup self-test, which builds raw Ethernet frames in-process and checks the NAT, ICMP and DHCP paths. That test needs root and real interfaces, so it cannot run in CI.
+- The numbers in the GUI are live counters, not a benchmark. No formal comparison of throughput, packet rate or latency with QoS on and off has been published.
+- The shaper spinlock busy-waits without a `pause` hint. Contention across cores would burn CPU; under heavier load a single-producer single-consumer ring would be the better design.
+- The compile flags are tuned for `cortex-a72`. Any other target needs different flags.
 
 ## Social media 
 http://xhslink.com/o/4Y6GghFouzZ
